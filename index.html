@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gaming Site Search — Whitelisted</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#10b981;--muted:#9aa4b2;--glass: rgba(255,255,255,0.03)}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;color:#e6eef6;background:
+      radial-gradient(1200px 600px at 10% 10%, rgba(16,185,129,0.06), transparent),
+      linear-gradient(180deg,#071023 0%, #06121b 100%);}
+    .wrap{max-width:920px;margin:56px auto;padding:28px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:16px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 12px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    form{display:flex;gap:10px;align-items:center}
+    .searchBox{flex:1;display:flex;gap:8px}
+    input[type="text"]{flex:1;padding:12px 14px;border-radius:10px;border:none;background:var(--glass);color:#eaf6f1;font-size:15px;outline:3px solid transparent}
+    select{padding:10px;border-radius:10px;border:none;background:var(--card);color:#eaf6f1}
+    button.primary{padding:10px 14px;border-radius:10px;border:none;background:var(--accent);color:#022;cursor:pointer;font-weight:600}
+    .meta{margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .chip{background:rgba(255,255,255,0.03);padding:8px 12px;border-radius:999px;color:var(--muted);font-size:13px}
+    .resultCard{margin-top:18px;padding:14px;border-radius:12px;background:rgba(255,255,255,0.02);color:#dceff0}
+    .url{font-family:monospace;font-size:13px;word-break:break-all;color:var(--muted);margin-top:8px}
+    .links{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+    .linkBtn{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:8px;color:#cfe9e3;text-decoration:none}
+    footer{margin-top:22px;color:var(--muted);font-size:13px}
+    .small{font-size:13px;color:var(--muted)}
+    .icon{width:18px;height:18px;vertical-align:middle;margin-right:8px;opacity:0.95}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Gaming Sites Search (whitelisted)</h1>
+    <p class="lead">Type what you want to search and choose a gaming site. Search is restricted to trusted gaming domains only — you can't search any other websites.</p>
+
+    <form id="searchForm" onsubmit="handleSubmit(event)">
+      <div class="searchBox">
+        <input id="q" type="text" placeholder="Search for games, guides, cloud gaming info..." required />
+        <select id="siteSelect" aria-label="Choose site">
+          <!-- Options populated by JS -->
+        </select>
+      </div>
+      <button type="submit" class="primary">Search</button>
+    </form>
+
+    <div class="meta">
+      <div class="chip">Whitelisted only: GeForce NOW, Steam, Epic, GOG, Xbox, PlayStation, IGN, GameSpot, more</div>
+      <div class="chip small">Open results in a new tab</div>
+    </div>
+
+    <div id="result" class="resultCard" style="display:none">
+      <div><strong>Constructed search URL</strong></div>
+      <div id="builtUrl" class="url"></div>
+      <div class="links">
+        <a id="openBtn" class="linkBtn" target="_blank" rel="noopener">Open search</a>
+        <button id="copyBtn" class="linkBtn" onclick="copyUrl()">Copy URL</button>
+        <button id="editBtn" class="linkBtn" onclick="editSearch()">Edit query</button>
+      </div>
+      <div style="margin-top:10px" class="small">Tip: If a site supports a native search page we use that; otherwise we perform a safe site-restricted search via DuckDuckGo.</div>
+    </div>
+
+    <footer>To host: put this file as <code>index.html</code> in a GitHub repo and enable GitHub Pages (branch: main / root). Works on GitHub Pages as-is.</footer>
+  </div>
+
+<script>
+  // Whitelist definitions
+  // For each entry:
+  // id -> user label
+  // domains -> array of domain strings used for site: queries
+  // template -> if provided, a direct search URL template where {q} will be replaced (encodeURIComponent)
+  const SITES = {
+    "all": {
+      label: "All gaming sites (DuckDuckGo cross-site)",
+      domains: [
+        "nvidia.com", // GeForce NOW pages
+        "store.steampowered.com",
+        "epicgames.com",
+        "www.epicgames.com",
+        "www.gog.com",
+        "www.xbox.com",
+        "www.playstation.com",
+        "www.ign.com",
+        "www.gamespot.com"
+      ],
+      // No direct template: we will use DuckDuckGo with site:domain OR site:domain...
+      template: null
+    },
+    "geforcenow": {
+      label: "GeForce NOW (NVIDIA)",
+      domains: ["nvidia.com"],
+      template: null // fallback to site: search (nvidia hasn't got a simple public query param for GeForce NOW)
+    },
+    "steam": {
+      label: "Steam Store",
+      domains: ["store.steampowered.com"],
+      template: "https://store.steampowered.com/search/?term={q}"
+    },
+    "epic": {
+      label: "Epic Games Store",
+      domains: ["www.epicgames.com", "epicgames.com"],
+      template: "https://www.epicgames.com/store/en-US/browse?q={q}"
+    },
+    "gog": {
+      label: "GOG",
+      domains: ["www.gog.com","gog.com"],
+      template: "https://www.gog.com/games?search={q}"
+    },
+    "xbox": {
+      label: "Xbox (Microsoft)",
+      domains: ["www.xbox.com","xbox.com"],
+      template: "https://www.xbox.com/search?query={q}"
+    },
+    "playstation": {
+      label: "PlayStation Store",
+      domains: ["store.playstation.com","www.playstation.com"],
+      template: "https://store.playstation.com/en-us/search/{q}"
+    },
+    "ign": {
+      label: "IGN (news & guides)",
+      domains: ["www.ign.com","ign.com"],
+      template: "https://www.ign.com/search?q={q}"
+    },
+    "gamespot": {
+      label: "GameSpot (news & reviews)",
+      domains: ["www.gamespot.com","gamespot.com"],
+      template: "https://www.gamespot.com/search/?q={q}"
+    }
+  };
+
+  // Populate select
+  const sel = document.getElementById('siteSelect');
+  for (const key of Object.keys(SITES)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = SITES[key].label;
+    sel.appendChild(opt);
+  }
+
+  // Restore last choice/query (localStorage)
+  const lastSite = localStorage.getItem('lastSite');
+  const lastQ = localStorage.getItem('lastQuery');
+  if (lastSite) sel.value = lastSite;
+  if (lastQ) document.getElementById('q').value = lastQ;
+
+  function buildDuckDuckGoSiteQuery(domains, rawQuery) {
+    // build: site:dom1 OR site:dom2 query
+    const sitesPart = domains.map(d => `site:${d}`).join(' OR ');
+    const combined = `${sitesPart} ${rawQuery}`;
+    const encoded = encodeURIComponent(combined);
+    return `https://duckduckgo.com/?q=${encoded}`;
+  }
+
+  function buildDirectTemplate(template, rawQuery) {
+    // replace {q} with encoded query; template expected to accept encoded query in the placeholder.
+    return template.replace('{q}', encodeURIComponent(rawQuery));
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const qEl = document.getElementById('q');
+    const query = qEl.value.trim();
+    if (!query) return;
+    const siteKey = sel.value;
+    const siteInfo = SITES[siteKey];
+    if (!siteInfo) return alert('Selected site not recognized.');
+
+    // Save to localStorage
+    localStorage.setItem('lastSite', siteKey);
+    localStorage.setItem('lastQuery', query);
+
+    let finalUrl = '';
+    if (siteInfo.template) {
+      finalUrl = buildDirectTemplate(siteInfo.template, query);
+    } else {
+      // Use DuckDuckGo site search across the domain(s)
+      finalUrl = buildDuckDuckGoSiteQuery(siteInfo.domains, query);
+    }
+
+    showResult(finalUrl);
+  }
+
+  function showResult(url) {
+    const res = document.getElementById('result');
+    const built = document.getElementById('builtUrl');
+    const openBtn = document.getElementById('openBtn');
+    res.style.display = 'block';
+    built.textContent = url;
+    openBtn.href = url;
+
+    // also open automatically? We'll only open when user clicks Open (safer).
+    // Optionally, uncomment to auto-open:
+    // window.open(url, '_blank', 'noopener');
+  }
+
+  function copyUrl() {
+    const url = document.getElementById('builtUrl').textContent;
+    if (!url) return;
+    navigator.clipboard.writeText(url).then(() => {
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = 'Copied!';
+      setTimeout(()=> btn.textContent = 'Copy URL', 1400);
+    }).catch(()=> alert('Copy failed — try selecting the URL manually.'));
+  }
+
+  function editSearch() {
+    document.getElementById('q').focus();
+  }
+
+  // Optional: prevent selection of non-whitelisted sites via keyboard by blocking manual edits of select? (not necessary)
+  // Basic safety: prevent embedding arbitrary domains. All navigation URLs are constructed from SITES only.
+
+  // Small UX: press Enter in the query input triggers form
+  document.getElementById('q').addEventListener('keydown', function(e){
+    if (e.key === 'Enter') {
+      // default behavior already submits; nothing special
+    }
+  });
+</script>
